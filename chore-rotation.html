@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ตารางเวรงานบ้าน</title>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow-x:hidden}
+body{font-family:Prompt,'Kanit',sans-serif;background:#f4f1ea;color:#2b2b2b;font-size:16px}
+#app{height:100dvh;display:flex;flex-direction:column;max-width:520px;margin:auto;background:#faf8f3}
+header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#2f6f5e;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px}
+header small{display:block;opacity:.85;font-size:13px}
+main{flex:1;overflow-y:auto;overflow-x:hidden;padding:14px}
+nav{display:flex;border-top:1px solid #ddd;background:#fff;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;min-height:56px;border:0;background:none;font:inherit;font-size:14px;color:#777}
+nav button.on{color:#2f6f5e;font-weight:600;border-top:3px solid #2f6f5e}
+button,select,input,textarea{font:inherit}
+.b{min-height:48px;width:100%;border:0;border-radius:12px;padding:10px 14px;margin-top:8px;font-weight:600;background:#2f6f5e;color:#fff;font-size:16px}
+.b.g{background:#2e9d5c}.b.o{background:#fff;color:#2f6f5e;border:2px solid #2f6f5e}.b.r{background:#d9534f}.b.y{background:#f0a43a}
+input,select,textarea{width:100%;min-height:48px;border:2px solid #d8d2c4;border-radius:10px;padding:8px 12px;background:#fff;margin-top:6px}
+label{display:block;margin-top:12px;font-weight:600}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+.r{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{font-size:13px;font-weight:600;padding:3px 10px;border-radius:20px;background:#fff9}
+.who{font-size:22px;font-weight:600;margin:6px 0}
+.note{background:#fff;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:14px}
+.sum{background:#e4efe9;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-weight:600;text-align:center}
+.err{color:#c0392b;margin-top:8px;font-weight:600}
+.sw{display:flex;gap:10px;margin-top:6px}.sw i{width:40px;height:40px;border-radius:50%;border:4px solid transparent}.sw i.on{border-color:#222}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.grid div{border-radius:8px;padding:4px 0;min-height:48px;font-size:14px;background:#fff}
+.grid .sel{outline:3px solid #2f6f5e}.grid .td{background:#ffe9a8}
+.dots{display:flex;gap:2px;justify-content:center;margin-top:3px}.dots s{width:8px;height:8px;border-radius:50%}
+.pad{text-align:center;padding:30px 10px}
+#modal{position:fixed;inset:0;background:#0007;display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#modal>div{background:#fff;border-radius:16px;padding:18px;width:100%;max-width:420px;max-height:90dvh;overflow:auto}
+.chip{display:inline-block;padding:8px 12px;margin:4px 4px 0 0;border-radius:20px;background:#eee;font-size:14px;min-height:40px}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 4px;border-bottom:1px solid #eee;text-align:center}
+.badge{font-size:12px;background:#fff3;padding:2px 8px;border-radius:10px}
+</style></head><body>
+<div id="app"></div><div id="modal"></div>
+<script>
+// ===== วาง Firebase Config ตรงนี้ (หรือวางในหน้า ตั้งค่า > ซิงค์ออนไลน์) =====
+const FIREBASE_CONFIG = null; // เช่น {apiKey:"...",authDomain:"...",databaseURL:"https://xxx-default-rtdb.firebaseio.com",projectId:"..."}
+// ========================================================================
+const D=['ล้างจาน','หุงข้าว','ใส่น้ำ'],DI=['🍽️','🍚','💧'],COL=['#ef6c8a','#3b9ae1','#f0a43a','#4caf7d','#9b6fd6'];
+const REASON=[['จานยังมันอยู่','ล้างไม่สะอาด'],['ลืมกดปุ่มหม้อหุงข้าว','ข้าวยังไม่พร้อม'],['ขวดน้ำยังไม่เต็ม','ใส่น้ำไม่ครบ']];
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0'),ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,T=()=>ymd(new Date());
+const thDate=(t,o)=>{let[a,b,c]=t.split('-').map(Number);return new Date(a,b-1,c).toLocaleDateString('th-TH',o||{weekday:'long',day:'numeric',month:'long',year:'numeric'})};
+let S=null,room=localStorage.room||'',role=localStorage.role||'',tab='today',sel=T(),loaded=false,db=null,ref=null,w=null,err='',ac=null,unlocked=false,lastDay=T();
+let mo={y:new Date().getFullYear(),m:new Date().getMonth()};
+// ---- Firebase / storage
+let fbcfg=FIREBASE_CONFIG;try{fbcfg=fbcfg||JSON.parse(localStorage.fbcfg||'null')}catch(e){}
+if(fbcfg&&window.firebase){try{firebase.initializeApp(fbcfg);db=firebase.database()}catch(e){db=null}}
+function put(p,v){if(!S)S={};let o=S,k=p.split('/');for(let i=0;i<k.length-1;i++)o=o[k[i]]??={};o[k[k.length-1]]=v;
+ if(db)db.ref('rooms/'+room+'/'+p).set(v);else localStorage['room_'+room]=JSON.stringify(S);render()}
+function listen(){if(ref)ref.off();ref=db.ref('rooms/'+room);ref.on('value',s=>{let n=s.val();notify(S,n);S=n;loaded=true;render()})}
+function connect(){loaded=false;if(db)listen();else{try{S=JSON.parse(localStorage['room_'+room]||'null')}catch(e){S=null}loaded=true}}
+// ---- rotation
+function diff(t){let a=S.cfg.anchor.split('-').map(Number),b=t.split('-').map(Number);return Math.round((Date.UTC(b[0],b[1]-1,b[2])-Date.UTC(a[0],a[1]-1,a[2]))/864e5)}
+function kidOf(t,d){let df=diff(t),init=[0,1,2].map(i=>S.cfg.init[i]),res=0;
+ for(let k=0;k<3;k++){if((((init.indexOf(k)+df)%3)+3)%3==d)res=k}
+ let sw=S.swaps?.[t];if(sw){if(res==sw[0])res=sw[1];else if(res==sw[1])res=sw[0]}return res}
+const rec=(t,d)=>S.days?.[t]?.[d]||{s:'p'};
+// ---- sound
+function ctx(){ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state=='suspended')ac.resume();unlocked=true;return ac}
+function tone(f,t0,d,ty='sine',v=.3){let c=ctx(),o=c.createOscillator(),g=c.createGain();o.type=ty;o.frequency.value=f;o.connect(g);g.connect(c.destination);let s=c.currentTime+t0;g.gain.setValueAtTime(v,s);g.gain.exponentialRampToValueAtTime(.001,s+d);o.start(s);o.stop(s+d+.02)}
+const SND={remind:()=>[880,660,880,660,880].forEach((f,i)=>tone(f,i*.25,.22,'square',.2)),submit:()=>[660,880].forEach((f,i)=>tone(f,i*.15,.2)),ok:()=>[523,659,784,1047].forEach((f,i)=>tone(f,i*.12,.25)),redo:()=>[300,220,300,220,300].forEach((f,i)=>tone(f,i*.2,.18,'sawtooth',.25))};
+const snd=n=>{try{SND[n]()}catch(e){}};
+function notify(o,n){if(!o||!n||!n.cfg)return;let t=T();for(let d=0;d<3;d++){let a=o.days?.[t]?.[d],b=n.days?.[t]?.[d];if(!b||(a&&a.s==b.s))continue;
+ let k=String(b.k);if(role=='m'&&b.s=='w')snd('submit');if(role==k&&b.s=='a')snd('ok');if(role==k&&b.s=='p'&&a&&a.s=='w')snd('redo')}}
+// ---- modal
+const modal=h=>{let m=$('#modal');m.innerHTML='<div>'+h+'</div>';m.style.display='flex'};
+const closeM=()=>{$('#modal').style.display='none'};
+function pinAsk(cb){if(!S.cfg.pinOn)return cb();window._cb=cb;modal(`<b>ใส่รหัส PIN ผู้ปกครอง</b><input id=pn type=password inputmode=numeric maxlength=4 autofocus><div class=err id=pe></div><button class=b onclick="chkPin()">ยืนยัน</button><button class="b o" onclick="closeM()">ยกเลิก</button>`)}
+function chkPin(){if($('#pn').value==S.cfg.pin){closeM();window._cb()}else $('#pe').textContent='PIN ไม่ถูกต้อง'}
+// ---- actions
+function submit(d){let t=T(),r=rec(t,d);put(`days/${t}/${d}`,{...r,s:'w',k:kidOf(t,d),note:''});if(!db)snd('submit')}
+function approve(d){let t=T(),r=rec(t,d);put(`days/${t}/${d}`,{...r,s:'a',k:r.k??kidOf(t,d)});if(!db)snd('ok')}
+function redoAsk(d){modal(`<b>ให้ทำใหม่: ${D[d]}</b><div>${REASON[d].map(x=>`<span class=chip onclick="$('#rn').value='${x}'">${x}</span>`).join('')}</div><input id=rn placeholder="หรือพิมพ์โน้ตสั้นๆ"><button class="b r" onclick="redo(${d})">ตีกลับงาน</button><button class="b o" onclick="closeM()">ยกเลิก</button>`)}
+function redo(d){let t=T(),r=rec(t,d),n=$('#rn').value.trim()||'กรุณาทำใหม่';closeM();put(`photos/${t}/${d}`,null);put(`days/${t}/${d}`,{...r,s:'p',k:r.k??kidOf(t,d),note:n});if(!db)snd('redo')}
+function star(d){let t=T(),r=rec(t,d),k=r.k??kidOf(t,d);put('stars/'+k,(S.stars?.[k]||0)+1);put(`days/${t}/${d}`,{...r,k,star:true})}
+function swapAsk(){let o=[0,1,2].map(i=>`<option value=${i}>${esc(S.cfg.kids[i].n)}</option>`).join('');modal(`<b>สลับเวรเฉพาะวันนี้</b><label>คนที่ 1</label><select id=s1>${o}</select><label>คนที่ 2</label><select id=s2>${o}</select><div class=err id=se></div><button class=b onclick="doSwap()">สลับ</button>${S.swaps?.[T()]?'<button class="b y" onclick="put(\'swaps/\'+T(),null);closeM()">ยกเลิกการสลับของวันนี้</button>':''}<button class="b o" onclick="closeM()">ปิด</button>`);$('#s2').value=1}
+function doSwap(){let a=+$('#s1').value,b=+$('#s2').value;if(a==b){$('#se').textContent='เลือกคนละคนกัน';return}closeM();put('swaps/'+T(),[a,b])}
+function pickRole(r){if(r=='m'&&S.cfg.pinOn)return pinAsk(()=>setRole('m'));setRole(r)}
+function setRole(r){role=String(r);localStorage.role=role;tab='today';render();if(role!='m'&&[0,1,2].some(d=>String(kidOf(T(),d))==role&&rec(T(),d).s=='p'))snd('remind')}
+function nudge(d){let t=T(),r=rec(t,d);put(`days/${t}/${d}`,{...r,s:'p',k:r.k??kidOf(t,d),nudge:Date.now()})}
+function photo(d,inp){let f=inp.files[0];if(!f)return;let img=new Image(),u=URL.createObjectURL(f);
+ img.onload=()=>{let s=Math.min(1,800/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);
+  let t=T(),old=ymd(new Date(Date.now()-7*864e5));for(let k in S.photos||{})if(k<old)put('photos/'+k,null);
+  put(`photos/${t}/${d}`,c.toDataURL('image/jpeg',.6));submit(d)};
+ img.onerror=()=>alert('เปิดรูปไม่ได้ ลองใหม่อีกครั้ง');img.src=u}
+function zoom(t,d){modal(`<img src="${S.photos[t][d]}" style="width:100%;border-radius:10px"><button class="b o" onclick="closeM()">ปิด</button>`)}
+let alT=null;
+function checkAlarm(){if(alT||role===''||role=='m'||!S)return;let t=T();
+ for(let d=0;d<3;d++){let r=rec(t,d);if(r.s=='p'&&r.nudge&&String(r.k??kidOf(t,d))==role&&localStorage['ack'+t+d]!=String(r.nudge)){ringStart(t,d,r.nudge);return}}}
+function ringStart(t,d,n){let go=()=>{if(!window.Android){snd('remind');if(navigator.vibrate)navigator.vibrate([400,200,400])}};go();alT=setInterval(go,3000);
+ try{if(Notification.permission=='granted')new Notification('แม่เตือน: '+D[d],{body:'ถึงเวลาแล้ว อย่าลืมทำงาน!'})}catch(e){}
+ modal(`<div class=pad><div style="font-size:56px">🔔</div><h2>แม่เตือน!</h2><p>${DI[d]} ${D[d]} ยังไม่เสร็จ</p></div><button class="b g" onclick="ringStop('${t}',${d},${n})">รับทราบ ไปทำเลย</button>`)}
+function ringStop(t,d,n){clearInterval(alT);alT=null;if(navigator.vibrate)navigator.vibrate(0);localStorage['ack'+t+d]=String(n);if(window.Android)Android.ack(t,d,String(n));closeM();put(`days/${t}/${d}`,{...rec(t,d),ack:n})}
+// ---- views
+const view=h=>{let y=app.scrollTop;app.innerHTML=h};
+function card(t,d,act){let r=rec(t,d),k=r.k??kidOf(t,d),K=S.cfg.kids[k],st={p:['รอทำ','#fff4cc','#8a6d00'],w:['ทำเสร็จแล้ว • รอแม่ตรวจ','#d9ecff','#0b5cad'],a:['✔ แม่ตรวจผ่านแล้ว','#d8f3e3','#17703e']}[r.s],b='';
+ if(act){if(role==String(k)&&r.s=='p')b=`<label class="b g" style="display:flex;align-items:center;justify-content:center;text-align:center">📷 ถ่าย/แนบรูป แล้วกดเสร็จสิ้น<input type=file accept="image/*" hidden onchange="photo(${d},this)"></label><button class="b o" onclick="submit(${d})">ส่งงานโดยไม่แนบรูป</button>`;if(role=='m'&&r.s=='p')b=`<button class="b y" onclick="nudge(${d})">🔔 เตือนลูกให้ทำงาน${r.nudge?' (เตือนซ้ำ)':''}</button>`;
+  if(role=='m'&&r.s=='w')b=`<button class="b g" onclick="approve(${d})">ตรวจผ่านเรียบร้อย</button><button class="b r" onclick="redoAsk(${d})">ให้ทำใหม่ / แก้ไข</button>`;
+  if(role=='m'&&r.s=='a'&&!r.star)b=`<button class="b y" onclick="star(${d})">⭐ ให้ดาวความขยัน (+1)</button>`}
+ return `<div class=card style="border-left:8px solid ${COL[K.c]};background:${st[1]}"><div class=r><b>${DI[d]} ${D[d]}</b><span class=pill style="color:${st[2]}">${st[0]}</span></div><div class=who style="color:${COL[K.c]}">${esc(K.n)}</div>${r.note?`<div class=note>📝 ${esc(S.cfg.parent)}: ${esc(r.note)}</div>`:''}${r.nudge&&r.s=='p'?`<div class=note>${r.ack==r.nudge?'👀 ลูกรับทราบแล้ว':'🔔 แม่เตือนแล้ว รอลูกรับทราบ'}</div>`:''}${S.photos?.[t]?.[d]?`<img src="${S.photos[t][d]}" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin:6px 0" onclick="zoom('${t}',${d})">`:''}${r.star?'<div>⭐ ได้ดาวความขยัน</div>':''}${b}</div>`}
+function today(){let t=T(),n=[0,1,2].map(d=>rec(t,d).s),a=n.filter(x=>x=='a').length,ws=n.filter(x=>x!='p').length;
+ return `${unlocked?'':'<button class="b y" onclick="ctx();window.Notification&&Notification.requestPermission();snd(\'submit\')">🔔 แตะเพื่อเปิดเสียงแจ้งเตือน</button>'}<div class=sum style="margin-top:8px">ลูกส่งงานแล้ว ${ws}/3 • แม่ตรวจผ่าน ${a}/3</div>${[0,1,2].map(d=>card(t,d,1)).join('')}${role=='m'?'<button class="b o" onclick="swapAsk()">🔄 สลับเวรเฉพาะวันนี้</button>':''}`}
+function cal(){let{y,m}=mo,first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate(),c=['#d8d2c4','#3b9ae1','#2e9d5c'],h=['อา','จ','อ','พ','พฤ','ศ','ส'].map(x=>`<b>${x}</b>`).join('')+'<span></span>'.repeat(first).replace(/<span><\/span>/g,'<div style="background:none"></div>');
+ for(let i=1;i<=n;i++){let t=ymd(new Date(y,m,i));h+=`<div class="${t==sel?'sel ':''}${t==T()?'td':''}" onclick="sel='${t}';render()">${i}<div class=dots style="background:none;min-height:0">${[0,1,2].map(d=>`<s style="background:${c[{p:0,w:1,a:2}[rec(t,d).s]]}"></s>`).join('')}</div></div>`}
+ let pre=`${y}-${pad(m+1)}`,st=[0,1,2].map(k=>{let c=0;for(let t in S.days||{})if(t.startsWith(pre))for(let d in S.days[t]){let r=S.days[t][d];if(r.s=='a'&&r.k==k)c++}return c});
+ return `<div class=r style="margin-bottom:8px"><button class="b o" style="width:56px;margin:0" onclick="mo.m--;if(mo.m<0){mo.m=11;mo.y--}render()">◀</button><b>${new Date(y,m,1).toLocaleDateString('th-TH',{month:'long',year:'numeric'})}</b><button class="b o" style="width:56px;margin:0" onclick="mo.m++;if(mo.m>11){mo.m=0;mo.y++}render()">▶</button></div><div class=grid>${h}</div><div style="font-size:12px;margin:6px 0">⚪ รอทำ 🔵 รอตรวจ 🟢 ตรวจผ่าน</div><div style="margin:10px 0"><b>${thDate(sel)}</b></div>${[0,1,2].map(d=>card(sel,d,0)).join('')}<div class=card><b>สรุปประจำเดือน</b><table><tr><th></th><th>ตรวจผ่าน (ครั้ง)</th><th>ดาวสะสม</th></tr>${[0,1,2].map(k=>`<tr><td style="color:${COL[S.cfg.kids[k].c]};font-weight:600">${esc(S.cfg.kids[k].n)}</td><td>${st[k]}</td><td>⭐ ${S.stars?.[k]||0}</td></tr>`).join('')}</table></div>`}
+function settings(){let link=location.origin+location.pathname+'?room='+room;
+ return `<div class=card><b>รหัสห้อง</b><div class=who style="letter-spacing:4px">${room}</div><span class=badge style="background:#e4efe9">${db?'🟢 ออนไลน์ (Firebase)':'⚪ โหมดเครื่องเดียว'}</span><button class=b onclick="share()">📤 แชร์ลิงก์เข้าห้อง</button></div>
+ <div class=card><b>เสียงแจ้งเตือน</b><button class="b o" onclick="ctx();snd('remind')">🔔 เตือนเวลาทำงาน</button><button class="b o" onclick="ctx();snd('submit')">📨 เสียงส่งงาน</button><button class="b o" onclick="ctx();snd('ok')">✅ เสียงตรวจผ่าน</button><button class="b o" onclick="ctx();snd('redo')">↩️ เสียงตีกลับ</button></div>
+ <div class=card><b>ซิงค์ออนไลน์ (Firebase)</b><textarea id=fc rows=4 placeholder='วาง Firebase config เช่น {"apiKey":"...","databaseURL":"..."}'>${esc(localStorage.fbcfg||'')}</textarea><button class=b onclick="saveFb()">บันทึกและโหลดใหม่</button></div>
+ ${role=='m'?'<div class=card><b>ตั้งค่าลำดับใหม่</b><button class="b r" onclick="pinAsk(()=>startWiz(1))">ตั้งหน้าที่เริ่มต้นใหม่</button></div>':''}
+ <button class="b o" onclick="role='';localStorage.role='';render()">เปลี่ยนบทบาท</button><button class="b o" onclick="leave()">ออกจากห้องนี้</button>`}
+function share(){let u=location.origin+location.pathname+'?room='+room;navigator.share?navigator.share({title:'ตารางเวรงานบ้าน',text:'เข้าห้อง '+room,url:u}).catch(()=>{}):prompt('คัดลอกลิงก์',u)}
+function saveFb(){let v=$('#fc').value.trim();if(v){try{try{JSON.parse(v)}catch(e){new Function('return('+v+')')()}}catch(e){return alert('config ไม่ถูกต้อง')}
+ try{localStorage.fbcfg=JSON.stringify(JSON.parse(v))}catch(e){localStorage.fbcfg=JSON.stringify(new Function('return('+v+')')())}}else localStorage.removeItem('fbcfg');location.reload()}
+function leave(){if(!confirm('ออกจากห้องนี้?'))return;if(ref)ref.off();try{if(window.Android)Android.stop()}catch(e){}nk='';room='';role='';localStorage.room='';localStorage.role='';S=null;render()}
+function welcome(){return `<main><div class=pad><div style="font-size:56px">🏠</div><h2>ตารางเวรงานบ้าน</h2><p>ล้างจาน • หุงข้าว • ใส่น้ำ</p><span class=badge style="background:#e4efe9">${db?'🟢 ออนไลน์ (Firebase)':'⚪ โหมดเครื่องเดียว (ยังไม่ตั้ง Firebase)'}</span></div>
+ <button class=b onclick="startWiz()">เริ่มต้นตั้งค่าบ้านใหม่ (สำหรับแม่ / ผู้ปกครอง)</button><div class=card style="margin-top:16px"><b>เข้าร่วมบ้านที่มีอยู่แล้วด้วยรหัสห้อง</b><input id=jc placeholder="รหัสห้อง 6 ตัว" maxlength=6 style="text-transform:uppercase"><button class="b o" onclick="join()">เข้าร่วมบ้าน</button>${err?`<div class=err>${err}</div>`:''}</div></main>`}
+function join(){let c=$('#jc').value.trim().toUpperCase();if(!c)return;err='';room=c;localStorage.room=c;role='';localStorage.role='';connect();render()}
+function roles(){return `<main><div class=pad><h2>ใครกำลังใช้งาน?</h2></div>${[0,1,2].map(i=>`<button class=b style="background:${COL[S.cfg.kids[i].c]}" onclick="pickRole(${i})">👦 ${esc(S.cfg.kids[i].n)}</button>`).join('')}<button class=b onclick="pickRole('m')">🔒 ${esc(S.cfg.parent)} (ผู้ปกครอง)</button></main>`}
+function main(){let n=role=='m'?S.cfg.parent:S.cfg.kids[role].n;
+ return `<header><div><b>${thDate(T(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</b><small>ห้อง ${room}</small></div><button class=badge style="border:0;color:#fff;min-height:40px;font:inherit" onclick="role='';localStorage.role='';render()">${esc(n)} ⇄</button></header><main>${{today:today,cal:cal,set:settings}[tab]()}</main><nav>${[['today','📋 วันนี้'],['cal','📅 ปฏิทิน'],['set','⚙️ ตั้งค่า']].map(x=>`<button class="${tab==x[0]?'on':''}" onclick="tab='${x[0]}';render()">${x[1]}</button>`).join('')}</nav>`}
+// ---- wizard
+function startWiz(reset){let c=reset?S.cfg:null;closeM();w={s:1,reset,parent:c?.parent||'แม่',pinOn:c?c.pinOn:true,pin:c?.pin||'',kids:[0,1,2].map(i=>c?c.kids[i].n:''),cols:[0,1,2].map(i=>c?c.kids[i].c:i),init:[0,1,2].map(i=>c?c.init[i]:'')};err='';render()}
+function wnext(){err='';if(w.s==1&&w.pinOn&&!/^\d{4}$/.test(w.pin))err='PIN ต้องเป็นตัวเลข 4 หลัก';
+ if(w.s==2&&w.kids.some(k=>!k.trim()))err='กรุณากรอกชื่อลูกให้ครบ 3 คน';
+ if(w.s==3){if(w.init.some(x=>x===''))err='กรุณาเลือกผู้ทำให้ครบทั้ง 3 งาน';else if(new Set(w.init).size<3)err='ห้ามเลือกชื่อซ้ำกันใน 3 งาน'}
+ if(!err)w.s++;render()}
+function finish(){let cfg={parent:w.parent.trim()||'แม่',pinOn:w.pinOn,pin:w.pinOn?w.pin:'',kids:w.kids.map((n,i)=>({n:n.trim(),c:w.cols[i]})),anchor:T(),init:w.init};
+ if(w.reset){w=null;put('cfg',cfg);put('swaps',null);return}
+ let c='';for(let i=0;i<6;i++)c+='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)];
+ room=c;localStorage.room=c;role='m';localStorage.role='m';tab='today';S={cfg,days:{},swaps:{},stars:{0:0,1:0,2:0}};w=null;
+ if(db){db.ref('rooms/'+room).set(S);loaded=false;listen()}else{localStorage['room_'+room]=JSON.stringify(S);loaded=true}render()}
+function wizard(){let h='',s=w.s;
+ if(s==1)h=`<label>ชื่อผู้ปกครอง</label><input value="${esc(w.parent)}" oninput="w.parent=this.value"><label><input type=checkbox style="width:24px;min-height:0;display:inline;margin-right:8px" ${w.pinOn?'checked':''} onchange="w.pinOn=this.checked">ใช้รหัส PIN 4 หลัก (ยืนยันสิทธิ์ตรวจงาน/แก้ตาราง)</label><input type=password inputmode=numeric maxlength=4 placeholder="PIN 4 หลัก" value="${esc(w.pin)}" oninput="w.pin=this.value">`;
+ if(s==2)h=[0,1,2].map(i=>`<label>ลูกคนที่ ${i+1}</label><input placeholder="ชื่อเล่น/ชื่อจริง" value="${esc(w.kids[i])}" oninput="w.kids[${i}]=this.value"><div class=sw>${COL.map((c,j)=>`<i class="${w.cols[i]==j?'on':''}" style="background:${c}" onclick="w.cols[${i}]=${j};render()"></i>`).join('')}</div>`).join('');
+ if(s==3)h=`<div class=sum>วันที่ ${thDate(T(),{day:'numeric',month:'long',year:'numeric'})}</div>`+[0,1,2].map(d=>`<label>${DI[d]} ${D[d]} → ใครทำวันแรก</label><select onchange="w.init[${d}]=this.value===''?'':+this.value;render()"><option value="">— เลือก —</option>${[0,1,2].map(i=>`<option value=${i} ${w.init[d]===i?'selected':''}>${esc(w.kids[i])}</option>`).join('')}</select>`).join('');
+ if(s==4)h=`<div class=card><b>${esc(w.parent)}</b> ${w.pinOn?'🔒 PIN เปิด':'(ไม่ใช้ PIN)'}</div><div class=card>เริ่มรันตารางวันที่ ${thDate(T())}${[0,1,2].map(d=>`<div style="margin-top:6px">${DI[d]} ${D[d]}: <b style="color:${COL[w.cols[w.init[d]]]}">${esc(w.kids[w.init[d]])}</b></div>`).join('')}</div><button class="b g" onclick="finish()">บันทึกและเริ่มรันตาราง</button>`;
+ return `<header><b>ตั้งค่าบ้านใหม่ ขั้นที่ ${s}/4</b>${w.reset?'<button class=badge style="border:0;color:#fff;min-height:40px" onclick="w=null;render()">ยกเลิก</button>':''}</header><main>${h}${err?`<div class=err>${err}</div>`:''}${s<4?'<button class=b onclick="wnext()">ถัดไป</button>':''}${s>1?'<button class="b o" onclick="w.s--;err=\'\';render()">ย้อนกลับ</button>':w.reset?'':'<button class="b o" onclick="w=null;render()">ยกเลิก</button>'}</main>`}
+function render(){let a=document.activeElement;
+ if(w)return app.innerHTML=wizard();
+ if(room&&loaded&&!S){if(ref)ref.off();room='';localStorage.room='';err='ไม่พบรหัสห้องนี้';}
+ if(!room)app.innerHTML=welcome();
+ else if(!loaded)app.innerHTML='<div class=pad>กำลังโหลด…</div>';
+ else if(role===''||(role!='m'&&!S.cfg.kids[role]))app.innerHTML=roles();
+ else{app.innerHTML=main();checkAlarm();syncNative()}}
+let nk='';function syncNative(){if(!window.Android||!db||!fbcfg||!fbcfg.databaseURL)return;let k=room+'|'+role;if(k==nk)return;nk=k;try{Android.watch(fbcfg.databaseURL,room,role)}catch(e){}}
+// ---- boot
+let pr=new URLSearchParams(location.search).get('room');
+if(pr){pr=pr.toUpperCase();if(pr!=room){role='';localStorage.role=''}room=pr;localStorage.room=pr}
+if(room)connect();render();
+setInterval(()=>{if(T()!=lastDay){lastDay=T();sel=T();render()}},30000);
+</script></body></html>
